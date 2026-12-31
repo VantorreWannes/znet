@@ -1,5 +1,29 @@
 const std = @import("std");
 
+pub fn isFloat(comptime Type: type) bool {
+    const info = @typeInfo(Type);
+    return info == .float;
+}
+
+test isFloat {
+    try std.testing.expect(isFloat(f16));
+    try std.testing.expect(isFloat(f32));
+    try std.testing.expect(isFloat(f64));
+    try std.testing.expect(isFloat(f128));
+}
+
+pub fn isSupportedFloat(comptime Type: type) bool {
+    const size = @bitSizeOf(Type);
+    return size == 32 or size == 64;
+}
+
+test isSupportedFloat {
+    try std.testing.expect(!isSupportedFloat(f16));
+    try std.testing.expect(isSupportedFloat(f32));
+    try std.testing.expect(isSupportedFloat(f64));
+    try std.testing.expect(!isSupportedFloat(f128));
+}
+
 pub fn isUnsignedInteger(comptime Type: type) bool {
     const info = @typeInfo(Type);
     return info == .int and info.int.signedness == .unsigned;

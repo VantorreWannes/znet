@@ -3,7 +3,7 @@ const helpers = @import("helpers.zig");
 const luts = @import("luts.zig");
 const hashers = @import("hashers.zig");
 
-pub fn TokenIdEncoder(comptime Token: type, comptime Id: type) type {
+pub fn StickyTokenEncoder(comptime Token: type, comptime Id: type) type {
     if (!helpers.isUnsignedInteger(Token) or helpers.isZeroSizedInt(Token))
         @compileError("TokenIdEncoder requires a non-zero-sized unsigned integer Token type, got: " ++ @typeName(Token));
     if (!helpers.isUnsignedInteger(Id) or helpers.isZeroSizedInt(Id))
@@ -71,7 +71,7 @@ pub fn TokenIdEncoder(comptime Token: type, comptime Id: type) type {
 test "TokenIdEncoder init + deinit" {
     const allocator = std.testing.allocator;
 
-    const Encoder = TokenIdEncoder(u32, usize);
+    const Encoder = StickyTokenEncoder(u32, usize);
 
     var encoder = try Encoder.init(allocator);
     defer encoder.deinit(allocator);
@@ -80,10 +80,10 @@ test "TokenIdEncoder init + deinit" {
 test "TokenIdEncoder learn + len" {
     const allocator = std.testing.allocator;
 
-    const Encoder = TokenIdEncoder(u32, usize);
+    const Encoder = StickyTokenEncoder(u32, usize);
 
-    var encoder = try Encoder.init(std.testing.allocator);
-    defer encoder.deinit(std.testing.allocator);
+    var encoder = try Encoder.init(allocator);
+    defer encoder.deinit(allocator);
 
     try std.testing.expectEqual(0, encoder.len());
     try encoder.learn(allocator, 0);
@@ -93,10 +93,10 @@ test "TokenIdEncoder learn + len" {
 test "TokenIdEncoder encode" {
     const allocator = std.testing.allocator;
 
-    const Encoder = TokenIdEncoder(u32, usize);
+    const Encoder = StickyTokenEncoder(u32, usize);
 
-    var encoder = try Encoder.init(std.testing.allocator);
-    defer encoder.deinit(std.testing.allocator);
+    var encoder = try Encoder.init(allocator);
+    defer encoder.deinit(allocator);
 
     {
         const id = try encoder.encode(allocator, 1);
@@ -112,10 +112,10 @@ test "TokenIdEncoder encode" {
 test "TokenIdEncoder decode" {
     const allocator = std.testing.allocator;
 
-    const Encoder = TokenIdEncoder(u32, usize);
+    const Encoder = StickyTokenEncoder(u32, usize);
 
-    var encoder = try Encoder.init(std.testing.allocator);
-    defer encoder.deinit(std.testing.allocator);
+    var encoder = try Encoder.init(allocator);
+    defer encoder.deinit(allocator);
 
     try encoder.learn(allocator, 1);
     try encoder.learn(allocator, 0);
