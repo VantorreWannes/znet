@@ -3,12 +3,13 @@ const helpers = @import("helpers.zig");
 const luts = @import("luts.zig");
 const hashers = @import("hashers.zig");
 
-pub fn ValueCounter(comptime Value: type) type {
+pub fn ValueCounter(comptime Value: type, comptime Count: type) type {
     if (!helpers.isUnsignedInteger(Value) or helpers.isZeroSizedInt(Value))
         @compileError("ValueCounter requires a non-zero-sized unsigned integer Value type, got: " ++ @typeName(Value));
+    if (!helpers.isUnsignedInteger(Count) or helpers.isZeroSizedInt(Count))
+        @compileError("ValueCounter requires a non-zero-sized unsigned integer Count type, got: " ++ @typeName(Count));
 
     const Hash = usize;
-    const Count = usize;
     const ValueHasher = hashers.NumberHasher(Value, Hash, 0);
     const ValueCountMap = luts.HashValueMap(Hash, Count);
 

@@ -22,9 +22,13 @@ pub fn TokenIdEncoder(comptime Token: type, comptime Id: type) type {
         id_token_map: IdTokenMap,
 
         pub inline fn init(allocator: std.mem.Allocator) !Self {
+            return try Self.initWithCapacity(allocator, 0);
+        }
+
+        pub inline fn initWithCapacity(allocator: std.mem.Allocator, capacity: usize) !Self {
             return .{
-                .token_id_map = try TokenIdMap.init(allocator),
-                .id_token_map = try IdTokenMap.init(allocator),
+                .token_id_map = try TokenIdMap.initWithCapacity(allocator, capacity),
+                .id_token_map = try IdTokenMap.initWithCapacity(allocator, capacity),
             };
         }
 
@@ -32,7 +36,7 @@ pub fn TokenIdEncoder(comptime Token: type, comptime Id: type) type {
             return self.token_id_map.count;
         }
 
-        pub inline fn deinit(self: *Self, allocator: std.mem.Allocator) !Self {
+        pub inline fn deinit(self: *Self, allocator: std.mem.Allocator) void {
             self.token_id_map.deinit(allocator);
             self.id_token_map.deinit(allocator);
             self.* = undefined;
@@ -62,4 +66,67 @@ pub fn TokenIdEncoder(comptime Token: type, comptime Id: type) type {
             return self.id_token_map.get(hash) orelse error.UnknownId;
         }
     };
+}
+
+test "TokenIdEncoder init + deinit" {
+    const allocator = std.testing.allocator;
+
+    const Encoder = TokenIdEncoder(u32, usize);
+
+    var encoder = try Encoder.init(allocator);
+    defer encoder.deinit(allocator);
+}
+
+test "TokenIdEncoder learn + len" {
+    const allocator = std.testing.allocator;
+
+    const Encoder = TokenIdEncoder(u32, usize);
+
+    var encoder = try Encoder.init(std.testing.allocator);
+    defer encoder.deinit(std.testing.allocator);
+
+    try std.testing.expectEqual(0, encoder.len());
+    try encoder.learn(allocator, 0);
+    try std.testing.expectEqual(1, encoder.len());
+}
+
+test "TokenIdEncoder encode" {
+    const allocator = std.testing.allocator;
+
+    const Encoder = TokenIdEncoder(u32, usize);
+
+    var encoder = try Encoder.init(std.testing.allocator);
+    defer encoder.deinit(std.testing.allocator);
+
+    {
+        const id = try encoder.encode(allocator, 1);
+        try std.testing.expectEqual(0, id);
+    }
+
+    {
+        const id = try encoder.encode(allocator, 0);
+        try std.testing.expectEqual(1, id);
+    }
+}
+
+test "TokenIdEncoder decode" {
+    const allocator = std.testing.allocator;
+
+    const Encoder = TokenIdEncoder(u32, usize);
+
+    var encoder = try Encoder.init(std.testing.allocator);
+    defer encoder.deinit(std.testing.allocator);
+
+    try encoder.learn(allocator, 1);
+    try encoder.learn(allocator, 0);
+
+    {
+        const token = try encoder.decode(1);
+        try std.testing.expectEqual(0, token);
+    }
+
+    {
+        const token = try encoder.decode(0);
+        try std.testing.expectEqual(1, token);
+    }
 }
