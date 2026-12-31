@@ -43,7 +43,7 @@ pub fn StickyTokenEncoder(comptime Token: type, comptime Id: type) type {
         }
 
         pub fn learn(self: *Self, allocator: std.mem.Allocator, token: Token) !void {
-            const id = self.len();
+            const id: Token = @intCast(self.len());
             {
                 const hash = IdHasher.hash(id);
                 try self.id_token_map.set(allocator, hash, token);
