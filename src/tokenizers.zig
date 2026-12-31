@@ -28,7 +28,7 @@ pub fn TokenIdEncoder(comptime Token: type, comptime Id: type) type {
             };
         }
 
-        pub inline fn count(self: *const Self) usize {
+        pub inline fn len(self: *const Self) usize {
             return self.token_id_map.count;
         }
 
@@ -39,7 +39,7 @@ pub fn TokenIdEncoder(comptime Token: type, comptime Id: type) type {
         }
 
         pub fn learn(self: *Self, allocator: std.mem.Allocator, token: Token) !void {
-            const id = self.count();
+            const id = self.len();
             {
                 const hash = IdHasher.hash(id);
                 try self.id_token_map.set(allocator, hash, token);
