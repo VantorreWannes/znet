@@ -61,9 +61,23 @@ pub fn StickyTokenEncoder(comptime Token: type, comptime Id: type) type {
             return self.token_id_map.get(hash) orelse unreachable;
         }
 
+        pub fn encodeAll(self: *Self, allocator: std.mem.Allocator, tokens: []const Token) ![]Id {
+            const ids = try allocator.alloc(Id, tokens.len);
+            errdefer allocator.free(ids);
+            for (tokens, ids) |token, *id| id.* = try self.encode(allocator, token);
+            return ids;
+        }
+
         pub fn decode(self: *Self, id: Id) !Token {
             const hash = IdHasher.hash(id);
             return self.id_token_map.get(hash) orelse error.UnknownId;
+        }
+
+        pub fn decodeAll(self: *Self, allocator: std.mem.Allocator, ids: []const Id) ![]Token {
+            const tokens = try allocator.alloc(Token, ids.len);
+            errdefer allocator.free(tokens);
+            for (ids, tokens) |id, *token| token.* = try self.decode(id);
+            return tokens;
         }
     };
 }
@@ -129,4 +143,38 @@ test "TokenIdEncoder decode" {
         const token = try encoder.decode(0);
         try std.testing.expectEqual(1, token);
     }
+}
+
+test "TokenIdEncoder encodeAll" {
+    const allocator = std.testing.allocator;
+
+    const Encoder = StickyTokenEncoder(u32, usize);
+
+    var encoder = try Encoder.init(allocator);
+    defer encoder.deinit(allocator);
+
+    try encoder.learn(allocator, 1);
+    try encoder.learn(allocator, 0);
+
+    const ids = try encoder.encodeAll(allocator, &[_]u32{ 0, 1, 1 });
+    defer allocator.free(ids);
+
+    try std.testing.expectEqualSlices(usize, &[_]usize{ 1, 0, 0 }, ids);
+}
+
+test "TokenIdEncoder decodeAll" {
+    const allocator = std.testing.allocator;
+
+    const Encoder = StickyTokenEncoder(u32, usize);
+
+    var encoder = try Encoder.init(allocator);
+    defer encoder.deinit(allocator);
+
+    try encoder.learn(allocator, 1);
+    try encoder.learn(allocator, 0);
+
+    const tokens = try encoder.decodeAll(allocator, &[_]usize{ 0, 1, 1 });
+    defer allocator.free(tokens);
+
+    try std.testing.expectEqualSlices(u32, &[_]u32{ 1, 0, 0 }, tokens);
 }
