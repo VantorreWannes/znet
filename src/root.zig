@@ -15,14 +15,14 @@ pub const IndexTokenPredictors = struct {
     pub const Custom = models.IndexTokenPredictor;
     pub const Ascii = struct {
         pub const Sentences = struct {
-            pub const Small = models.IndexTokenPredictor(u8, u16, f16, '\n');
-            pub const Medium = models.IndexTokenPredictor(u8, u32, f32, '\n');
-            pub const Large = models.IndexTokenPredictor(u8, u64, f64, '\n');
+            pub const Small = models.IndexTokenPredictor(u8, u16, f32);
+            pub const Medium = models.IndexTokenPredictor(u8, u32, f32);
+            pub const Large = models.IndexTokenPredictor(u8, u64, f64);
         };
         pub const Words = struct {
-            pub const Small = models.IndexTokenPredictor(u8, u16, f16, ' ');
-            pub const Medium = models.IndexTokenPredictor(u8, u32, f32, ' ');
-            pub const Large = models.IndexTokenPredictor(u8, u64, f64, ' ');
+            pub const Small = models.IndexTokenPredictor(u8, u16, f32);
+            pub const Medium = models.IndexTokenPredictor(u8, u32, f32);
+            pub const Large = models.IndexTokenPredictor(u8, u64, f64);
         };
     };
 };

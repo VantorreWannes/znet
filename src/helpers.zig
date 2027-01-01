@@ -13,6 +13,7 @@ test isFloat {
 }
 
 pub fn isSupportedFloat(comptime Type: type) bool {
+    if (!isFloat(Type)) return false;
     const size = @bitSizeOf(Type);
     return size == 32 or size == 64;
 }
@@ -22,6 +23,8 @@ test isSupportedFloat {
     try std.testing.expect(isSupportedFloat(f32));
     try std.testing.expect(isSupportedFloat(f64));
     try std.testing.expect(!isSupportedFloat(f128));
+    try std.testing.expect(!isSupportedFloat(u32));
+    try std.testing.expect(!isSupportedFloat(i64));
 }
 
 pub fn isUnsignedInteger(comptime Type: type) bool {

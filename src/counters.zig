@@ -12,6 +12,8 @@ pub fn ValueCounter(comptime Value: type, comptime Count: type, comptime Probabi
         @compileError("ValueCounter requires a float Probability type, got: " ++ @typeName(Probability));
 
     const Hash = usize;
+    if (@bitSizeOf(Value) > @bitSizeOf(Hash))
+        @compileError("ValueCounter requires Value to fit in usize, got: " ++ @typeName(Value));
     const ValueHasher = hashers.NumberHasher(Value, Hash, 0);
     const ValueCountMap = luts.HashValueMap(Hash, Count);
 
@@ -19,19 +21,17 @@ pub fn ValueCounter(comptime Value: type, comptime Count: type, comptime Probabi
         const Self = @This();
 
         map: ValueCountMap,
+        total: usize,
 
         pub inline fn init(allocator: std.mem.Allocator) !Self {
             return .{
                 .map = try ValueCountMap.init(allocator),
+                .total = 0,
             };
         }
 
         pub inline fn items(self: *const Self) usize {
-            var total: usize = 0;
-            for (self.map.keys, self.map.data) |maybe_key, count| {
-                if (maybe_key) |_| total += count;
-            }
-            return total;
+            return self.total;
         }
 
         pub inline fn deinit(self: *Self, allocator: std.mem.Allocator) void {
@@ -41,10 +41,13 @@ pub fn ValueCounter(comptime Value: type, comptime Count: type, comptime Probabi
 
         pub fn track(self: *Self, allocator: std.mem.Allocator, value: Value) !void {
             const hash = ValueHasher.hash(value);
-            if (self.map.get(hash)) |count|
-                try self.map.set(allocator, hash, count + 1)
-            else
+            if (self.map.get(hash)) |count| {
+                if (count == std.math.maxInt(Count)) return error.CountOverflow;
+                try self.map.set(allocator, hash, count + 1);
+            } else {
                 try self.map.set(allocator, hash, 1);
+            }
+            self.total += 1;
         }
 
         pub fn valueCount(self: *const Self, value: Value) Count {
@@ -53,26 +56,34 @@ pub fn ValueCounter(comptime Value: type, comptime Count: type, comptime Probabi
         }
 
         pub fn countProbability(self: *const Self, count: Count) Probability {
+            const total = self.items();
+            if (total == 0) return 0.0;
             const float_count = @as(Probability, @floatFromInt(count));
-            const float_items = @as(Probability, @floatFromInt(self.items()));
-            return if (self.items() > 0) @floatCast(float_count / float_items) else 0.0;
+            const float_items = @as(Probability, @floatFromInt(total));
+            return float_count / float_items;
         }
 
-        pub fn weightedRandomValue(self: *const Self, allocator: std.mem.Allocator, random: std.Random, values: []const Value) !Value {
-            const proportions = try allocator.alloc(f64, values.len);
+        pub fn weightedRandomValue(self: *const Self, allocator: std.mem.Allocator, random: std.Random, values: []const Value) !?Value {
+            if (values.len == 0) return error.EmptyValues;
+            const proportions = try allocator.alloc(Probability, values.len);
             defer allocator.free(proportions);
+            var total: Probability = 0.0;
             for (values, proportions) |value, *proportion| {
-                const count = self.valueCount(value);
-                const probability = self.countProbability(count);
-                proportion.* = probability;
+                const weight: Probability = @floatFromInt(self.valueCount(value));
+                proportion.* = weight;
+                total += weight;
             }
-            const index = random.weightedIndex(f64, proportions);
+            if (total == 0.0) return null;
+            const index = random.weightedIndex(Probability, proportions);
             return values[index];
         }
 
         pub fn perplexity(self: *const Self, value: Value) Probability {
-            const count = self.valueCount(value);
-            const probability = self.countProbability(count + 1);
+            const total = self.items();
+            if (total == 0) return std.math.inf(Probability);
+            const float_count = @as(Probability, @floatFromInt(self.valueCount(value))) + 1.0;
+            const float_items = @as(Probability, @floatFromInt(total));
+            const probability = @min(float_count / float_items, 1.0);
             return -@log(probability);
         }
     };
@@ -158,15 +169,15 @@ test "TokenIdEncoder weightedValueSample" {
     var prng = std.Random.DefaultPrng.init(1);
     const random = prng.random();
 
-    var values = [_]usize{ 0, 1 };
+    const values = [_]usize{ 0, 1 };
 
     {
         const value = try counter.weightedRandomValue(allocator, random, &values);
-        try std.testing.expectEqual(1, value);
+        try std.testing.expectEqual(0, value);
     }
     {
         const value = try counter.weightedRandomValue(allocator, random, &values);
-        try std.testing.expectEqual(0, value);
+        try std.testing.expectEqual(1, value);
     }
     {
         const value = try counter.weightedRandomValue(allocator, random, &values);

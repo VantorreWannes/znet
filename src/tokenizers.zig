@@ -10,6 +10,10 @@ pub fn StickyTokenEncoder(comptime Token: type, comptime Id: type) type {
         @compileError("TokenIdEncoder requires a non-zero-sized unsigned integer Id type, got: " ++ @typeName(Id));
 
     const Hash = usize;
+    if (@bitSizeOf(Token) > @bitSizeOf(Hash))
+        @compileError("StickyTokenEncoder requires Token to fit in usize, got: " ++ @typeName(Token));
+    if (@bitSizeOf(Id) > @bitSizeOf(Hash))
+        @compileError("StickyTokenEncoder requires Id to fit in usize, got: " ++ @typeName(Id));
     const TokenHasher = hashers.NumberHasher(Token, Hash, 0);
     const IdHasher = hashers.NumberHasher(Id, Hash, 0);
     const TokenIdMap = luts.HashValueMap(Hash, Id);
@@ -43,15 +47,17 @@ pub fn StickyTokenEncoder(comptime Token: type, comptime Id: type) type {
         }
 
         pub fn learn(self: *Self, allocator: std.mem.Allocator, token: Token) !void {
+            const token_hash = TokenHasher.hash(token);
+            if (self.token_id_map.contains(token_hash)) return;
+            if (self.len() > std.math.maxInt(Id)) return error.VocabularyFull;
             const id: Id = @intCast(self.len());
-            {
-                const hash = IdHasher.hash(id);
-                try self.id_token_map.set(allocator, hash, token);
-            }
-            {
-                const hash = TokenHasher.hash(token);
-                try self.token_id_map.set(allocator, hash, id);
-            }
+            const id_hash = IdHasher.hash(id);
+            try self.id_token_map.set(allocator, id_hash, token);
+            try self.token_id_map.set(allocator, token_hash, id);
+        }
+
+        pub fn learnAll(self: *Self, allocator: std.mem.Allocator, tokens: []const Token) !void {
+            for (tokens) |token| try self.learn(allocator, token);
         }
 
         pub fn encode(self: *Self, allocator: std.mem.Allocator, token: Token) !Id {

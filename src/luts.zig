@@ -1,6 +1,7 @@
 const std = @import("std");
 
 pub fn ArrayLookupTable(comptime Key: type, comptime Value: type, comptime size: usize) type {
+    comptime if (size == 0) @compileError("ArrayLookupTable requires size > 0");
     return struct {
         const Self = @This();
 
@@ -82,7 +83,7 @@ pub fn HashValueMap(comptime Hash: type, comptime Value: type) type {
             @memset(keys, null);
             errdefer allocator.free(keys);
             const data = try allocator.alloc(Value, capacity);
-            return .{ .keys = keys, .data = data, .count = capacity };
+            return .{ .keys = keys, .data = data, .count = 0 };
         }
 
         pub fn deinit(self: *Self, allocator: std.mem.Allocator) void {
@@ -152,6 +153,14 @@ pub fn HashValueMap(comptime Hash: type, comptime Value: type) type {
 }
 
 const testing = std.testing;
+
+test "initWithCapacity starts empty" {
+    var map = try HashValueMap(u32, u32).initWithCapacity(testing.allocator, 8);
+    defer map.deinit(testing.allocator);
+
+    try testing.expectEqual(0, map.count);
+    try testing.expect(!map.contains(1));
+}
 
 test "empty map" {
     var map = try HashValueMap(u32, u32).init(testing.allocator);
