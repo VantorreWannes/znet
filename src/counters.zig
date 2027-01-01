@@ -52,10 +52,10 @@ pub fn ValueCounter(comptime Value: type, comptime Count: type, comptime Probabi
             return self.map.get(hash) orelse 0;
         }
 
-        pub fn countProbability(self: *const Self, count: Count) f64 {
-            const float_count = @as(f64, @floatFromInt(count));
-            const float_items = @as(f64, @floatFromInt(self.items()));
-            return if (self.items() > 0) float_count / float_items else 0.0;
+        pub fn countProbability(self: *const Self, count: Count) Probability {
+            const float_count = @as(Probability, @floatFromInt(count));
+            const float_items = @as(Probability, @floatFromInt(self.items()));
+            return if (self.items() > 0) @floatCast(float_count / float_items) else 0.0;
         }
 
         pub fn weightedRandomValue(self: *const Self, allocator: std.mem.Allocator, random: std.Random, values: []const Value) !Value {
@@ -64,11 +64,16 @@ pub fn ValueCounter(comptime Value: type, comptime Count: type, comptime Probabi
             for (values, proportions) |value, *proportion| {
                 const count = self.valueCount(value);
                 const probability = self.countProbability(count);
-                const log_probability = @log(probability + 1);
-                proportion.* = log_probability;
+                proportion.* = probability;
             }
             const index = random.weightedIndex(f64, proportions);
             return values[index];
+        }
+
+        pub fn perplexity(self: *const Self, value: Value) Probability {
+            const count = self.valueCount(value);
+            const probability = self.countProbability(count + 1);
+            return -@log(probability);
         }
     };
 }
@@ -166,5 +171,31 @@ test "TokenIdEncoder weightedValueSample" {
     {
         const value = try counter.weightedRandomValue(allocator, random, &values);
         try std.testing.expectEqual(0, value);
+    }
+}
+
+test "TokenIdEncoder perplexity" {
+    const allocator = std.testing.allocator;
+
+    const Counter = ValueCounter(usize, usize, f32);
+
+    var counter = try Counter.init(allocator);
+    defer counter.deinit(allocator);
+
+    try counter.track(allocator, 0);
+    try counter.track(allocator, 0);
+    try counter.track(allocator, 1);
+
+    {
+        const perplexity = counter.perplexity(0);
+        try std.testing.expectApproxEqRel(0.0, perplexity, 0.01);
+    }
+    {
+        const perplexity = counter.perplexity(1);
+        try std.testing.expectApproxEqRel(0.40546507, perplexity, 0.01);
+    }
+    {
+        const perplexity = counter.perplexity(2);
+        try std.testing.expectApproxEqRel(1.0986123, perplexity, 0.01);
     }
 }

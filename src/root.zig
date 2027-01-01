@@ -10,12 +10,12 @@ pub const IndexTokenPredictors = struct {
     pub const Custom = models.IndexTokenPredictor;
     pub const Ascii = struct {
         pub const Sentences = struct {
-            pub const Small = models.IndexTokenPredictor(u8, u8, u16, f16, '\n', 512);
+            pub const Small = models.IndexTokenPredictor(u8, u8, u16, f32, '\n', 512);
             pub const Medium = models.IndexTokenPredictor(u8, u8, u32, f32, '\n', 1024);
             pub const Large = models.IndexTokenPredictor(u8, u8, u64, f64, '\n', 2048);
         };
         pub const Words = struct {
-            pub const Small = models.IndexTokenPredictor(u8, u8, u16, f16, ' ', 32);
+            pub const Small = models.IndexTokenPredictor(u8, u8, u16, f32, ' ', 32);
             pub const Medium = models.IndexTokenPredictor(u8, u8, u32, f32, ' ', 64);
             pub const Large = models.IndexTokenPredictor(u8, u8, u64, f64, ' ', 128);
         };
