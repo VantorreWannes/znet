@@ -2,7 +2,8 @@ pub const std = @import("std");
 
 const znet = @import("znet");
 
-const WordPredictor = znet.IndexTokenPredictors.Ascii.Words.Small;
+const WordPredictor = znet.IndexTokenPredictors.Ascii.Words.Large;
+const Tokenizer = znet.StickyTokenEncoders.Ascii;
 
 const alphabet = [_]u8{
     'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm',
@@ -11,10 +12,7 @@ const alphabet = [_]u8{
 };
 
 pub fn main(init: std.process.Init) !void {
-    const allocator = init.gpa;
-
-    var predictor = try WordPredictor.init(allocator, &alphabet);
-    defer predictor.deinit(allocator);
+    const allocator = init.arena.allocator();
 
     var args = try init.minimal.args.iterateAllocator(allocator);
     defer args.deinit();
@@ -24,18 +22,32 @@ pub fn main(init: std.process.Init) !void {
     const training_file_path = args.next() orelse return error.MissingTrainingFilePath;
 
     const cwd = std.Io.Dir.cwd();
-    const training_data = try cwd.readFileAlloc(init.io, training_file_path, allocator, .unlimited);
-    defer allocator.free(training_data);
-    var words = std.mem.splitScalar(u8, training_data, ' ');
-    while (words.next()) |word| try predictor.learn(allocator, word);
+
+    const data = try cwd.readFileAlloc(init.io, training_file_path, allocator, .unlimited);
+    defer allocator.free(data);
+
+    var predictor = WordPredictor.init();
+    defer predictor.deinit(allocator);
+
+    var tokenizer = try Tokenizer.init(allocator);
+    defer tokenizer.deinit(allocator);
+
+    var words = std.mem.splitScalar(u8, data, ' ');
+    while (words.next()) |word| {
+        const ids = try tokenizer.encodeAll(allocator, word);
+        defer allocator.free(ids);
+        try predictor.learn(allocator, ids);
+    }
 
     var prng = std.Random.DefaultPrng.init(0);
     const random = prng.random();
 
     for (0..10) |_| {
-        const word = try predictor.predict(allocator, random);
+        const ids = try predictor.predict(allocator, random, &alphabet);
+        defer allocator.free(ids);
+        const word = try tokenizer.decodeAll(allocator, ids);
         defer allocator.free(word);
-        const score = try predictor.score(allocator, word);
-        std.debug.print("Word: {s}: Score {d}\n", .{ word, score });
+        const score = try predictor.score(ids);
+        std.debug.print("Word: {s}: Score {d}\n", .{ ids, score });
     }
 }

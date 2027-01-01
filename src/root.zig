@@ -6,18 +6,23 @@ const luts = @import("luts.zig");
 const counters = @import("counters.zig");
 const models = @import("models.zig");
 
+pub const StickyTokenEncoders = struct {
+    pub const Custom = tokenizers.StickyTokenEncoder;
+    pub const Ascii = tokenizers.StickyTokenEncoder(u8, u8);
+};
+
 pub const IndexTokenPredictors = struct {
     pub const Custom = models.IndexTokenPredictor;
     pub const Ascii = struct {
         pub const Sentences = struct {
-            pub const Small = models.IndexTokenPredictor(u8, u8, u16, f32, '\n', 512);
-            pub const Medium = models.IndexTokenPredictor(u8, u8, u32, f32, '\n', 1024);
-            pub const Large = models.IndexTokenPredictor(u8, u8, u64, f64, '\n', 2048);
+            pub const Small = models.IndexTokenPredictor(u8, u16, f16, '\n');
+            pub const Medium = models.IndexTokenPredictor(u8, u32, f32, '\n');
+            pub const Large = models.IndexTokenPredictor(u8, u64, f64, '\n');
         };
         pub const Words = struct {
-            pub const Small = models.IndexTokenPredictor(u8, u8, u16, f32, ' ', 32);
-            pub const Medium = models.IndexTokenPredictor(u8, u8, u32, f32, ' ', 64);
-            pub const Large = models.IndexTokenPredictor(u8, u8, u64, f64, ' ', 128);
+            pub const Small = models.IndexTokenPredictor(u8, u16, f16, ' ');
+            pub const Medium = models.IndexTokenPredictor(u8, u32, f32, ' ');
+            pub const Large = models.IndexTokenPredictor(u8, u64, f64, ' ');
         };
     };
 };
