@@ -151,6 +151,22 @@ test "TokenIdEncoder decode" {
     }
 }
 
+test "TokenIdEncoder learnAll" {
+    const allocator = std.testing.allocator;
+
+    const Encoder = StickyTokenEncoder(u32, usize);
+
+    var encoder = try Encoder.init(allocator);
+    defer encoder.deinit(allocator);
+
+    try encoder.learnAll(allocator, &[_]u32{0, 1});
+
+    const ids = try encoder.encodeAll(allocator, &[_]u32{ 1, 0, 0 });
+    defer allocator.free(ids);
+
+    try std.testing.expectEqualSlices(usize, &[_]usize{ 1, 0, 0 }, ids);
+}
+
 test "TokenIdEncoder encodeAll" {
     const allocator = std.testing.allocator;
 

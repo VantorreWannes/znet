@@ -144,10 +144,14 @@ pub fn HashValueMap(comptime Hash: type, comptime Value: type) type {
         }
 
         pub fn get(self: *const Self, hash: Hash) ?Value {
+            return if (self.getPtr(hash)) |ptr| ptr.* else null;
+        }
+
+        pub fn getPtr(self: *const Self, hash: Hash) ?*Value {
             if (self.keys.len == 0) return null;
             const index = slotFor(self.keys, hash);
             if (self.keys[index] == null) return null;
-            return self.data[index];
+            return &self.data[index];
         }
     };
 }

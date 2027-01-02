@@ -1,37 +1,25 @@
 const std = @import("std");
 const helpers = @import("helpers.zig");
-const tokenizers = @import("tokenizers.zig");
 const hashers = @import("hashers.zig");
 const luts = @import("luts.zig");
+const encoders = @import("encoders.zig");
 const counters = @import("counters.zig");
-const models = @import("models.zig");
+const predictors = @import("predictors.zig");
 
-pub const StickyTokenEncoders = struct {
-    pub const Custom = tokenizers.StickyTokenEncoder;
-    pub const Ascii = tokenizers.StickyTokenEncoder(u8, u8);
-};
-
-pub const IndexTokenPredictors = struct {
-    pub const Custom = models.IndexTokenPredictor;
-    pub const Ascii = struct {
-        pub const Sentences = struct {
-            pub const Small = models.IndexTokenPredictor(u8, u16, f32);
-            pub const Medium = models.IndexTokenPredictor(u8, u32, f32);
-            pub const Large = models.IndexTokenPredictor(u8, u64, f64);
-        };
-        pub const Words = struct {
-            pub const Small = models.IndexTokenPredictor(u8, u16, f32);
-            pub const Medium = models.IndexTokenPredictor(u8, u32, f32);
-            pub const Large = models.IndexTokenPredictor(u8, u64, f64);
-        };
-    };
-};
+pub const Counters = struct {
+    pub const Average = counters.AverageCounter;
+    pub const Count = counters.CountCounter;
+}; 
+pub const IdPredictors = struct {
+    pub const Index = predictors.IndexIdPredictor;
+    pub const BiGram = predictors.BiGramIdPredictor;
+}; 
 
 test {
     std.testing.refAllDecls(helpers);
-    std.testing.refAllDecls(tokenizers);
     std.testing.refAllDecls(hashers);
     std.testing.refAllDecls(luts);
+    std.testing.refAllDecls(encoders);
     std.testing.refAllDecls(counters);
-    std.testing.refAllDecls(models);
+    std.testing.refAllDecls(predictors);
 }

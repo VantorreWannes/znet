@@ -3,17 +3,13 @@ const helpers = @import("helpers.zig");
 const luts = @import("luts.zig");
 const hashers = @import("hashers.zig");
 
-pub fn ValueCounter(comptime Value: type, comptime Count: type, comptime Probability: type) type {
+pub fn CountCounter(comptime Value: type, comptime Count: type) type {
     if (!helpers.isUnsignedInteger(Value) or helpers.isZeroSizedInt(Value))
-        @compileError("ValueCounter requires a non-zero-sized unsigned integer Value type, got: " ++ @typeName(Value));
+        @compileError("CountCounter requires a non-zero-sized unsigned integer Value type, got: " ++ @typeName(Value));
     if (!helpers.isUnsignedInteger(Count) or helpers.isZeroSizedInt(Count))
-        @compileError("ValueCounter requires a non-zero-sized unsigned integer Count type, got: " ++ @typeName(Count));
-    if (!helpers.isFloat(Probability))
-        @compileError("ValueCounter requires a float Probability type, got: " ++ @typeName(Probability));
+        @compileError("CountCounter requires a non-zero-sized unsigned integer Count type, got: " ++ @typeName(Count));
 
     const Hash = usize;
-    if (@bitSizeOf(Value) > @bitSizeOf(Hash))
-        @compileError("ValueCounter requires Value to fit in usize, got: " ++ @typeName(Value));
     const ValueHasher = hashers.NumberHasher(Value, Hash, 0);
     const ValueCountMap = luts.HashValueMap(Hash, Count);
 
@@ -21,17 +17,13 @@ pub fn ValueCounter(comptime Value: type, comptime Count: type, comptime Probabi
         const Self = @This();
 
         map: ValueCountMap,
-        total: usize,
+        items: usize,
 
         pub inline fn init(allocator: std.mem.Allocator) !Self {
             return .{
                 .map = try ValueCountMap.init(allocator),
-                .total = 0,
+                .items = 0,
             };
-        }
-
-        pub inline fn items(self: *const Self) usize {
-            return self.total;
         }
 
         pub inline fn deinit(self: *Self, allocator: std.mem.Allocator) void {
@@ -39,174 +31,258 @@ pub fn ValueCounter(comptime Value: type, comptime Count: type, comptime Probabi
             self.* = undefined;
         }
 
-        pub fn track(self: *Self, allocator: std.mem.Allocator, value: Value) !void {
+        pub fn add(self: *Self, allocator: std.mem.Allocator, value: Value) !void {
             const hash = ValueHasher.hash(value);
-            if (self.map.get(hash)) |count| {
-                if (count == std.math.maxInt(Count)) return error.CountOverflow;
-                try self.map.set(allocator, hash, count + 1);
-            } else {
-                try self.map.set(allocator, hash, 1);
-            }
-            self.total += 1;
+            if (self.map.get(hash)) |current_count| {
+                try self.map.set(allocator, hash, current_count +| 1);
+            } else try self.map.set(allocator, hash, 1);
+            self.items += 1;
         }
 
-        pub fn valueCount(self: *const Self, value: Value) Count {
+        pub fn count(self: *const Self, value: Value) Count {
             const hash = ValueHasher.hash(value);
             return self.map.get(hash) orelse 0;
         }
 
-        pub fn countProbability(self: *const Self, count: Count) Probability {
-            const total = self.items();
-            if (total == 0) return 0.0;
-            const float_count = @as(Probability, @floatFromInt(count));
-            const float_items = @as(Probability, @floatFromInt(total));
-            return float_count / float_items;
-        }
-
-        pub fn weightedRandomValue(self: *const Self, allocator: std.mem.Allocator, random: std.Random, values: []const Value) !?Value {
-            if (values.len == 0) return error.EmptyValues;
-            const proportions = try allocator.alloc(Probability, values.len);
-            defer allocator.free(proportions);
-            var total: Probability = 0.0;
-            for (values, proportions) |value, *proportion| {
-                const weight: Probability = @floatFromInt(self.valueCount(value));
-                proportion.* = weight;
-                total += weight;
+        pub fn weightedSample(self: *const Self, random: std.Random, values: []const Value) ?Value {
+            var selected: ?Value = null;
+            var total_weight: Count = 0;
+            for (values) |value| {
+                const weight = self.count(value);
+                if (weight <= 0) continue;
+                total_weight += weight;
+                const score = random.uintLessThan(Count, total_weight);
+                if (score < weight) selected = value;
             }
-            if (total == 0.0) return null;
-            const index = random.weightedIndex(Probability, proportions);
-            return values[index];
+            return selected;
         }
 
-        pub fn perplexity(self: *const Self, value: Value) Probability {
-            const total = self.items();
-            if (total == 0) return std.math.inf(Probability);
-            const float_count = @as(Probability, @floatFromInt(self.valueCount(value))) + 1.0;
-            const float_items = @as(Probability, @floatFromInt(total));
-            const probability = @min(float_count / float_items, 1.0);
+        pub fn surprisal(self: *const Self, comptime Surprisal: type, value: Value) Surprisal {
+            comptime if (!helpers.isFloat(Surprisal)) @compileError("CountCounter requires a float Surprisal type, got: " ++ @typeName(Surprisal));
+            if (self.items == 0) return std.math.inf(Surprisal);
+            const value_count: Surprisal = @floatFromInt(self.count(value));
+            const items: Surprisal = @floatFromInt(self.items);
+            const probability = (value_count + 1) / (items + 1);
             return -@log(probability);
         }
     };
 }
 
-test "TokenIdEncoder init + deinit" {
+test "CountCounter init + deinit" {
     const allocator = std.testing.allocator;
 
-    const Counter = ValueCounter(usize, usize, f32);
+    const Counter = CountCounter(usize, usize);
 
     var counter = try Counter.init(allocator);
     defer counter.deinit(allocator);
 }
 
-test "TokenIdEncoder track + items" {
+test "CountCounter add + count" {
     const allocator = std.testing.allocator;
 
-    const Counter = ValueCounter(usize, usize, f32);
+    const Counter = CountCounter(usize, usize);
 
     var counter = try Counter.init(allocator);
     defer counter.deinit(allocator);
 
-    try std.testing.expectEqual(0, counter.items());
-    try counter.track(allocator, 0);
-    try std.testing.expectEqual(1, counter.items());
+    try std.testing.expectEqual(0, counter.count(0));
+    try counter.add(allocator, 0);
+    try std.testing.expectEqual(1, counter.count(0));
 }
 
-test "TokenIdEncoder idCount" {
+test "CountCounter weightedSample" {
     const allocator = std.testing.allocator;
 
-    const Counter = ValueCounter(usize, usize, f32);
+    const Counter = CountCounter(usize, usize);
 
     var counter = try Counter.init(allocator);
     defer counter.deinit(allocator);
 
-    try counter.track(allocator, 0);
-    try counter.track(allocator, 0);
-    try counter.track(allocator, 1);
+    try counter.add(allocator, 0);
+    try counter.add(allocator, 0);
+    try counter.add(allocator, 1);
 
-    try std.testing.expectEqual(2, counter.valueCount(0));
-    try std.testing.expectEqual(1, counter.valueCount(1));
-    try std.testing.expectEqual(0, counter.valueCount(2));
-}
-
-test "TokenIdEncoder countProbability" {
-    const allocator = std.testing.allocator;
-
-    const Counter = ValueCounter(usize, usize, f32);
-
-    var counter = try Counter.init(allocator);
-    defer counter.deinit(allocator);
-
-    try counter.track(allocator, 0);
-    try counter.track(allocator, 0);
-    try counter.track(allocator, 1);
-
-    {
-        const count = counter.valueCount(0);
-        try std.testing.expectApproxEqRel(0.666, counter.countProbability(count), 0.01);
-    }
-    {
-        const count = counter.valueCount(1);
-        try std.testing.expectApproxEqRel(0.333, counter.countProbability(count), 0.01);
-    }
-    {
-        const count = counter.valueCount(2);
-        try std.testing.expectApproxEqRel(0.0, counter.countProbability(count), 0.01);
-    }
-}
-
-test "TokenIdEncoder weightedValueSample" {
-    const allocator = std.testing.allocator;
-
-    const Counter = ValueCounter(usize, usize, f32);
-
-    var counter = try Counter.init(allocator);
-    defer counter.deinit(allocator);
-
-    try counter.track(allocator, 0);
-    try counter.track(allocator, 0);
-    try counter.track(allocator, 1);
-
-    var prng = std.Random.DefaultPrng.init(1);
+    var prng = std.Random.DefaultPrng.init(2);
     const random = prng.random();
 
-    const values = [_]usize{ 0, 1 };
-
     {
-        const value = try counter.weightedRandomValue(allocator, random, &values);
-        try std.testing.expectEqual(0, value);
+        const sample = counter.weightedSample(random, &[_]usize{ 0, 1 });
+        try std.testing.expectEqual(0, sample);
     }
     {
-        const value = try counter.weightedRandomValue(allocator, random, &values);
-        try std.testing.expectEqual(1, value);
+        const sample = counter.weightedSample(random, &[_]usize{ 0, 1 });
+        try std.testing.expectEqual(1, sample);
     }
     {
-        const value = try counter.weightedRandomValue(allocator, random, &values);
-        try std.testing.expectEqual(0, value);
+        const sample = counter.weightedSample(random, &[_]usize{ 0, 1 });
+        try std.testing.expectEqual(0, sample);
     }
 }
-
-test "TokenIdEncoder perplexity" {
+test "CountCounter surprisal" {
     const allocator = std.testing.allocator;
 
-    const Counter = ValueCounter(usize, usize, f32);
+    const Counter = CountCounter(usize, usize);
 
     var counter = try Counter.init(allocator);
     defer counter.deinit(allocator);
 
-    try counter.track(allocator, 0);
-    try counter.track(allocator, 0);
-    try counter.track(allocator, 1);
+    try std.testing.expectEqual(std.math.inf(f32), counter.surprisal(f32, 0));
+
+    try counter.add(allocator, 0);
+    try std.testing.expectApproxEqAbs(0.0, counter.surprisal(f32, 0), 0.001);
+    try std.testing.expectApproxEqAbs(0.6931472, counter.surprisal(f32, 1), 0.001);
+
+    try counter.add(allocator, 1);
+    try std.testing.expectApproxEqAbs(0.405465, counter.surprisal(f32, 0), 0.001);
+    try std.testing.expectApproxEqAbs(1.098612, counter.surprisal(f32, 2), 0.001);
+}
+
+pub fn AverageCounter(comptime Value: type, comptime Average: type) type {
+    if (!helpers.isUnsignedInteger(Value) or helpers.isZeroSizedInt(Value))
+        @compileError("AverageCounter requires a non-zero-sized unsigned integer Value type, got: " ++ @typeName(Value));
+    if (!helpers.isFloat(Average))
+        @compileError("AverageCounter requires a float Average type, got: " ++ @typeName(Average));
+
+    const Hash = usize;
+    const ValueHasher = hashers.NumberHasher(Value, Hash, 0);
+    const ValueAverageMap = luts.HashValueMap(Hash, Average);
+
+    return struct {
+        const Self = @This();
+
+        map: ValueAverageMap,
+        items: Average,
+
+        pub inline fn init(allocator: std.mem.Allocator) !Self {
+            return .{
+                .map = try ValueAverageMap.init(allocator),
+                .items = 0.0,
+            };
+        }
+
+        pub inline fn deinit(self: *Self, allocator: std.mem.Allocator) void {
+            self.map.deinit(allocator);
+            self.* = undefined;
+        }
+
+        pub fn add(self: *Self, allocator: std.mem.Allocator, value: Value) !void {
+            const hash = ValueHasher.hash(value);
+            const next_items = self.items + 1.0;
+            const scale = self.items / next_items;
+            for (self.map.keys, self.map.data) |maybe_key, *average_slot| {
+                if (maybe_key) |key| {
+                    if (key == hash) {
+                        average_slot.* = (average_slot.* * next_items) / next_items;
+                    } else {
+                        average_slot.* = average_slot.* * scale;
+                    }
+                }
+            }
+            if (!self.map.contains(hash)) try self.map.set(allocator, hash, 1.0 / next_items);
+            self.items += 1.0;
+        }
+
+        pub fn average(self: *const Self, value: Value) Average {
+            const hash = ValueHasher.hash(value);
+            return self.map.get(hash) orelse 0.0;
+        }
+
+        pub fn weightedSample(self: *const Self, random: std.Random, values: []const Value) ?Value {
+            var selected: ?Value = null;
+            var total_weight: Average = 0.0;
+            for (values) |value| {
+                const weight = self.average(value);
+                if (weight <= 0.0) continue;
+                total_weight += weight;
+                const random_float = random.float(Average);
+                const score = random_float * total_weight;
+                if (score < weight) selected = value;
+            }
+            return selected;
+        }
+
+        pub fn surprisal(self: *const Self, comptime Surprisal: type, value: Value) Surprisal {
+            comptime if (!helpers.isFloat(Surprisal)) @compileError("AverageCounter requires a float Surprisal type, got: " ++ @typeName(Surprisal));
+            if (self.items == 0.0) return std.math.inf(Surprisal);
+            const probability: Surprisal = @floatCast(self.average(value));
+            const items: Surprisal = @floatCast(self.items);
+            const smoothed = (probability * items + 1.0) / (items + 1.0);
+            return -@log(smoothed);
+        }
+    };
+}
+
+test "AverageCounter init + deinit" {
+    const allocator = std.testing.allocator;
+
+    const Counter = AverageCounter(usize, f32);
+
+    var counter = try Counter.init(allocator);
+    defer counter.deinit(allocator);
+}
+
+test "AverageCounter add + count" {
+    const allocator = std.testing.allocator;
+
+    const Counter = AverageCounter(usize, f32);
+
+    var counter = try Counter.init(allocator);
+    defer counter.deinit(allocator);
+
+    try std.testing.expectEqual(0.0, counter.average(0));
+
+    try counter.add(allocator, 0);
+    try std.testing.expectEqual(1.0, counter.average(0));
+
+    try counter.add(allocator, 1);
+    try std.testing.expectEqual(0.5, counter.average(0));
+    try std.testing.expectEqual(0.5, counter.average(1));
+}
+
+test "AverageCounter weightedSample" {
+    const allocator = std.testing.allocator;
+
+    const Counter = AverageCounter(usize, f32);
+
+    var counter = try Counter.init(allocator);
+    defer counter.deinit(allocator);
+
+    try counter.add(allocator, 0);
+    try counter.add(allocator, 0);
+    try counter.add(allocator, 1);
+
+    var prng = std.Random.DefaultPrng.init(2);
+    const random = prng.random();
 
     {
-        const perplexity = counter.perplexity(0);
-        try std.testing.expectApproxEqRel(0.0, perplexity, 0.01);
+        const sample = counter.weightedSample(random, &[_]usize{ 0, 1 });
+        try std.testing.expectEqual(0, sample);
     }
     {
-        const perplexity = counter.perplexity(1);
-        try std.testing.expectApproxEqRel(0.40546507, perplexity, 0.01);
+        const sample = counter.weightedSample(random, &[_]usize{ 0, 1 });
+        try std.testing.expectEqual(1, sample);
     }
     {
-        const perplexity = counter.perplexity(2);
-        try std.testing.expectApproxEqRel(1.0986123, perplexity, 0.01);
+        const sample = counter.weightedSample(random, &[_]usize{ 0, 1 });
+        try std.testing.expectEqual(0, sample);
     }
+}
+
+test "AverageCounter surprisal" {
+    const allocator = std.testing.allocator;
+
+    const Counter = AverageCounter(usize, f32);
+
+    var counter = try Counter.init(allocator);
+    defer counter.deinit(allocator);
+
+    try std.testing.expectEqual(std.math.inf(f32), counter.surprisal(f32, 0));
+
+    try counter.add(allocator, 0);
+    try std.testing.expectApproxEqAbs(0.0, counter.surprisal(f32, 0), 1e-6);
+    try std.testing.expectApproxEqAbs(0.6931472, counter.surprisal(f32, 1), 1e-6);
+
+    try counter.add(allocator, 1);
+    try std.testing.expectApproxEqAbs(0.405465, counter.surprisal(f32, 0), 1e-6);
+    try std.testing.expectApproxEqAbs(1.098612, counter.surprisal(f32, 2), 1e-6);
 }

@@ -8,9 +8,6 @@ const alphabet = [_]u8{
     ' ',
 };
 
-const WordPredictor = znet.IndexTokenPredictors.Ascii.Words.Medium;
-const Tokenizer = znet.StickyTokenEncoders.Ascii;
-
 pub fn main(init: std.process.Init) !void {
     const allocator = init.gpa;
 
@@ -26,37 +23,24 @@ pub fn main(init: std.process.Init) !void {
     const data = try cwd.readFileAlloc(init.io, training_file_path, allocator, .unlimited);
     defer allocator.free(data);
 
-    var tokenizer = try Tokenizer.init(allocator);
-    defer tokenizer.deinit(allocator);
+    const Counter = znet.Counters.Count(u8, u32);
+    const Predictor = znet.IdPredictors.BiGram(u8, Counter);
 
-    const end_stream_id = try tokenizer.encode(allocator, '\n');
-
-    var predictor = WordPredictor.init();
+    var predictor = try Predictor.init(allocator);
     defer predictor.deinit(allocator);
 
-    const allowed_ids = try tokenizer.encodeAll(allocator, &alphabet);
-    defer allocator.free(allowed_ids);
+    const end_stream_id = ' ';
 
     var words = std.mem.tokenizeAny(u8, data, " \n\r\t");
-    while (words.next()) |word| {
-        const ids = try tokenizer.encodeAll(allocator, word);
-        defer allocator.free(ids);
-        try predictor.learn(allocator, ids, '\n');
-    }
+    while (words.next()) |word| try predictor.learn(allocator, word, end_stream_id);
 
     var prng = std.Random.DefaultPrng.init(0);
     const random = prng.random();
 
     for (0..10) |_| {
-        const ids = try predictor.predict(
-            allocator,
-            random,
-            allowed_ids,
-        );
-        defer allocator.free(ids);
-        const word = try tokenizer.decodeAll(allocator, ids);
+        const word = try predictor.predict(allocator, random, &alphabet, end_stream_id);
         defer allocator.free(word);
-        const score = try predictor.score(ids);
-        std.debug.print("Word: {s}: Score {d}\n", .{ word, score });
+        const score = try predictor.score(f64, word, end_stream_id);
+        std.debug.print("Word: {s}; Score: {d}\n", .{word,score});
     }
 }
